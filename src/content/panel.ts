@@ -35,6 +35,8 @@ let state: PanelState = {
 
 let rootEl: HTMLElement | null = null;
 let tabContentEl: HTMLElement | null = null;
+const tabPanels: Partial<Record<TabId, HTMLElement>> = {};
+const renderedTabs = new Set<TabId>();
 
 export function initPanel(videoId: string, videoTitle: string): void {
   if (document.getElementById(PANEL_ID)) {
@@ -71,6 +73,11 @@ function resetAllTabs(): void {
   resetQuizTab();
   resetFlashcardsTab();
   resetNotesTab();
+
+  renderedTabs.clear();
+  Object.values(tabPanels).forEach((panel) => {
+    if (panel) panel.innerHTML = '';
+  });
 }
 
 function renderShell(): void {
@@ -108,6 +115,17 @@ function renderShell(): void {
   `;
 
   tabContentEl = rootEl.querySelector('#yla-tab-content');
+  if (tabContentEl) {
+    TABS.forEach((t) => {
+      const panel = document.createElement('div');
+      panel.id = `yla-tab-${t.id}`;
+      panel.className = 'yla-tab-panel';
+      panel.style.display = state.activeTab === t.id ? '' : 'none';
+      tabContentEl?.appendChild(panel);
+      tabPanels[t.id] = panel;
+    });
+  }
+
   bindShellEvents();
   renderActiveTab();
 }
@@ -120,17 +138,15 @@ function bindShellEvents(): void {
     chrome.runtime.openOptionsPage();
   });
 
-  rootEl?.querySelectorAll('.yla-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const tab = (btn as HTMLElement).dataset.tab as TabId;
-      if (tab && tab !== state.activeTab) {
-        state.activeTab = tab;
-        rootEl?.querySelectorAll('.yla-tab').forEach((t) => {
-          t.classList.toggle('yla-tab-active', (t as HTMLElement).dataset.tab === tab);
-        });
-        renderActiveTab();
-      }
+  rootEl?.querySelector('#yla-tabs')?.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement;
+    const tab = target.closest('.yla-tab')?.getAttribute('data-tab') as TabId | null;
+    if (!tab || tab === state.activeTab) return;
+    state.activeTab = tab;
+    rootEl?.querySelectorAll('.yla-tab').forEach((t) => {
+      t.classList.toggle('yla-tab-active', (t as HTMLElement).dataset.tab === tab);
     });
+    renderActiveTab();
   });
 
   setupDrag();
@@ -147,12 +163,22 @@ function getTabContext() {
 }
 
 function renderActiveTab(): void {
-  if (!tabContentEl) return;
+  TABS.forEach((t) => {
+    const panel = tabPanels[t.id];
+    if (!panel) return;
+    panel.style.display = t.id === state.activeTab ? '' : 'none';
+  });
 
+  const activePanel = tabPanels[state.activeTab];
+  if (!activePanel) return;
   const ctx = {
     ...getTabContext(),
-    container: tabContentEl,
+    container: activePanel,
   };
+
+  if (renderedTabs.has(state.activeTab)) {
+    return;
+  }
 
   switch (state.activeTab) {
     case 'chat':
@@ -168,11 +194,16 @@ function renderActiveTab(): void {
       renderNotesTab(ctx);
       break;
   }
+
+  renderedTabs.add(state.activeTab);
 }
 
 function openPanel(): void {
   state.isOpen = true;
-  renderShell();
+  const panel = rootEl?.querySelector('#yla-panel') as HTMLElement;
+  const fab = rootEl?.querySelector('#yla-fab');
+  if (panel) panel.style.display = '';
+  fab?.classList.add('yla-hidden');
 }
 
 function closePanel(): void {
@@ -206,9 +237,11 @@ function setLoading(loading: boolean, statusText = ''): void {
 async function checkApiKeyStatus(): Promise<void> {
   try {
     const status = await sendMessage({ type: 'GET_API_KEY_STATUS' });
-    const changed = state.hasApiKey !== status.hasKey;
     state.hasApiKey = status.hasKey;
-    if (changed && state.isOpen) renderShell();
+    const banner = rootEl?.querySelector('.yla-no-key-banner');
+    if (banner && state.hasApiKey) {
+      banner.remove();
+    }
   } catch {
     state.hasApiKey = false;
   }

@@ -80,12 +80,41 @@ function addMessage(
         seekFn(target.dataset.timestamp ?? '');
       }
     });
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'yla-copy-btn';
+    copyBtn.title = 'Copy assistant response';
+    copyBtn.textContent = '📋 Copy';
+    copyBtn.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      await copyText(text, copyBtn);
+    });
+    el.appendChild(copyBtn);
   } else {
     el.textContent = text;
   }
 
   messagesEl.appendChild(el);
   messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+async function copyText(text: string, button: HTMLButtonElement): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    const oldLabel = button.textContent;
+    button.textContent = 'Copied';
+    button.disabled = true;
+    window.setTimeout(() => {
+      button.textContent = oldLabel;
+      button.disabled = false;
+    }, 1200);
+  } catch {
+    button.textContent = 'Failed';
+    window.setTimeout(() => {
+      button.textContent = 'Copy';
+    }, 1200);
+  }
 }
 
 async function handleSummarize(ctx: ChatTabContext): Promise<void> {

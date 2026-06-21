@@ -131,6 +131,41 @@
   transition: background 0.15s, border-color 0.15s;
 }
 
+#yla-panel-root .yla-copy-btn,
+#yla-panel-root .yla-copy-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 10px;
+  min-width: 72px;
+  font-size: 12px;
+  background: var(--yla-surface);
+  border: 1px solid var(--yla-border);
+  border-radius: 8px;
+  color: var(--yla-text);
+  cursor: pointer;
+}
+
+#yla-panel-root .yla-copy-btn:hover,
+#yla-panel-root .yla-copy-btn-secondary:hover {
+  background: #2a2a2a;
+  border-color: var(--yla-primary);
+}
+
+#yla-panel-root .yla-copy-btn:disabled,
+#yla-panel-root .yla-copy-btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+#yla-panel-root .yla-notes-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
 #yla-panel-root .yla-action-btn:hover:not(:disabled) {
   background: #2a2a2a;
   border-color: var(--yla-primary);
@@ -380,6 +415,10 @@
   flex: 1;
   overflow-y: auto;
   min-height: 0;
+}
+
+#yla-panel-root .yla-tab-panel {
+  min-height: 100%;
 }
 
 #yla-panel-root .yla-tab-panel-inner {

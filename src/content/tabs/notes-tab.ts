@@ -33,8 +33,9 @@ export async function renderNotesTab(ctx: NotesTabContext): Promise<void> {
 
   ctx.container.innerHTML = `
     <div class="yla-tab-panel-inner yla-notes-panel">
-      <div class="yla-actions yla-actions-stack">
+      <div class="yla-actions yla-actions-stack yla-notes-actions">
         <button class="yla-action-btn yla-primary" id="yla-gen-notes">Generate Notes from Video</button>
+        <button class="yla-copy-btn-secondary" id="yla-copy-notes" type="button">📋 Copy Notes</button>
       </div>
       <textarea class="yla-notes-editor" id="yla-notes-editor" placeholder="Your notes for this video…">${escapeHtml(content)}</textarea>
       <div class="yla-notes-footer">
@@ -45,6 +46,7 @@ export async function renderNotesTab(ctx: NotesTabContext): Promise<void> {
 
   const editor = ctx.container.querySelector('#yla-notes-editor') as HTMLTextAreaElement;
   const saveStatus = ctx.container.querySelector('#yla-save-status');
+  const copyNotesBtn = ctx.container.querySelector('#yla-copy-notes') as HTMLButtonElement;
 
   editor?.addEventListener('input', () => {
     currentContent = editor.value;
@@ -52,7 +54,30 @@ export async function renderNotesTab(ctx: NotesTabContext): Promise<void> {
     scheduleSave(ctx, editor.value, saveStatus);
   });
 
+  copyNotesBtn?.addEventListener('click', async () => {
+    if (!editor) return;
+    await copyText(editor.value, copyNotesBtn);
+  });
+
   ctx.container.querySelector('#yla-gen-notes')?.addEventListener('click', () => generateNotes(ctx, editor, saveStatus));
+}
+
+async function copyText(text: string, button: HTMLButtonElement): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    const oldLabel = button.textContent;
+    button.textContent = 'Copied';
+    button.disabled = true;
+    window.setTimeout(() => {
+      button.textContent = oldLabel;
+      button.disabled = false;
+    }, 1200);
+  } catch {
+    button.textContent = 'Failed';
+    window.setTimeout(() => {
+      button.textContent = 'Copy Notes';
+    }, 1200);
+  }
 }
 
 async function generateNotes(
