@@ -1,0 +1,156 @@
+import type { TranscriptData, CaptionTrackInfo } from '../types';
+import { allowedFetch } from './security';
+import { parseTranscriptPayload, buildTranscriptData } from './transcript-parse';
+
+const transcriptCache = new Map<string, TranscriptData>();
+
+const TRANSCRIPT_UNAVAILABLE =
+  "Couldn't load a transcript for this video. This video may not have captions.";
+
+export interface ContentTranscriptMessages {
+  GET_CAPTION_TRACKS: { videoId: string };
+  SCRAPE_DOM_TRANSCRIPT: { videoId: string };
+}
+
+export type CaptionTracksResponse = {
+  success: boolean;
+  tracks?: CaptionTrackInfo[];
+  error?: string;
+};
+
+export type DomTranscriptResponse = {
+  success: boolean;
+  segments?: { startMs: number; durationMs: number; text: string }[];
+  language?: string;
+  error?: string;
+};
+
+async function findYouTubeTabId(videoId: string): Promise<number | undefined> {
+  const tabs = await chrome.tabs.query({ url: ['https://www.youtube.com/watch*'] });
+  const match = tabs.find((t) => t.url?.includes(`v=${videoId}`));
+  return match?.id ?? tabs[0]?.id;
+}
+
+async function getCaptionTracksFromTab(
+  videoId: string,
+  tabId?: number
+): Promise<CaptionTrackInfo[]> {
+  const id = tabId ?? (await findYouTubeTabId(videoId));
+  if (!id) return [];
+
+  try {
+    const response = (await chrome.tabs.sendMessage(id, {
+      type: 'GET_CAPTION_TRACKS',
+      videoId,
+    })) as CaptionTracksResponse;
+    return response.success ? response.tracks ?? [] : [];
+  } catch {
+    return [];
+  }
+}
+
+async function scrapeDomTranscriptFromTab(
+  videoId: string,
+  tabId?: number
+): Promise<TranscriptData | null> {
+  const id = tabId ?? (await findYouTubeTabId(videoId));
+  if (!id) return null;
+
+  try {
+    const response = (await chrome.tabs.sendMessage(id, {
+      type: 'SCRAPE_DOM_TRANSCRIPT',
+      videoId,
+    })) as DomTranscriptResponse;
+
+    if (!response.success || !response.segments?.length) return null;
+
+    return buildTranscriptData(videoId, response.segments, response.language);
+  } catch {
+    return null;
+  }
+}
+
+function normalizeBaseUrl(baseUrl: string): string[] {
+  let absolute = baseUrl;
+  try {
+    absolute = new URL(baseUrl, 'https://www.youtube.com').toString();
+  } catch {
+    return [baseUrl];
+  }
+
+  const urls: string[] = [absolute];
+  try {
+    const parsed = new URL(absolute);
+    if (!parsed.searchParams.has('fmt')) {
+      const json3 = new URL(parsed);
+      json3.searchParams.set('fmt', 'json3');
+      urls.push(json3.toString());
+
+      const srv3 = new URL(parsed);
+      srv3.searchParams.set('fmt', 'srv3');
+      urls.push(srv3.toString());
+    }
+  } catch {
+    // use absolute only
+  }
+  return [...new Set(urls)];
+}
+
+async function fetchFromBaseUrl(
+  baseUrl: string,
+  videoId: string,
+  language?: string
+): Promise<TranscriptData | null> {
+  for (const url of normalizeBaseUrl(baseUrl)) {
+    if (!url.startsWith('https://www.youtube.com/')) continue;
+
+    try {
+      const response = await allowedFetch(url);
+      if (!response.ok) continue;
+
+      const body = await response.text();
+      const data = parseTranscriptPayload(body, videoId, language);
+      if (data && data.segments.length > 0) return data;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function preferManualTracks(tracks: CaptionTrackInfo[]): CaptionTrackInfo[] {
+  const manual = tracks.filter((t) => t.kind !== 'asr');
+  return manual.length > 0 ? manual : tracks;
+}
+
+export async function getTranscript(
+  videoId: string,
+  tabId?: number
+): Promise<TranscriptData> {
+  const cached = transcriptCache.get(videoId);
+  if (cached) return cached;
+
+  const tracks = preferManualTracks(await getCaptionTracksFromTab(videoId, tabId));
+
+  for (const track of tracks) {
+    const data = await fetchFromBaseUrl(track.baseUrl, videoId, track.languageCode);
+    if (data) {
+      transcriptCache.set(videoId, data);
+      return data;
+    }
+  }
+
+  const domData = await scrapeDomTranscriptFromTab(videoId, tabId);
+  if (domData) {
+    transcriptCache.set(videoId, domData);
+    return domData;
+  }
+
+  throw new Error(TRANSCRIPT_UNAVAILABLE);
+}
+
+export function clearTranscriptCache(): void {
+  transcriptCache.clear();
+}
+
+export { TRANSCRIPT_UNAVAILABLE };

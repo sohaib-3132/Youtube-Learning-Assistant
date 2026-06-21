@@ -1,0 +1,44 @@
+body {
+  width: 280px;
+  margin: 0;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: #0f0f0f;
+  color: #f1f1f1;
+}
+
+.popup {
+  padding: 1rem;
+}
+
+h1 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+p {
+  font-size: 0.85rem;
+  color: #aaa;
+  margin: 0 0 0.75rem;
+  line-height: 1.4;
+}
+
+.hint {
+  font-size: 0.75rem;
+  margin-top: 0.5rem;
+  margin-bottom: 0;
+}
+
+.btn {
+  width: 100%;
+  padding: 0.5rem;
+  background: #3ea6ff;
+  color: #000;
+  border: none;
+  border-radius: 6px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: #65b8ff;
+}
