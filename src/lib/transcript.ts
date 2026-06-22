@@ -7,6 +7,13 @@ const transcriptCache = new Map<string, TranscriptData>();
 const TRANSCRIPT_UNAVAILABLE =
   "Couldn't load a transcript for this video. This video may not have captions.";
 
+interface PlayerCaptionTrack {
+  baseUrl?: string;
+  languageCode?: string;
+  name?: { simpleText?: string };
+  kind?: string;
+}
+
 export interface ContentTranscriptMessages {
   GET_CAPTION_TRACKS: { videoId: string };
   SCRAPE_DOM_TRANSCRIPT: { videoId: string };
@@ -39,9 +46,16 @@ async function getCaptionTracksFromTab(
   if (!id) return [];
 
   try {
-    const response = (await chrome.tabs.sendMessage(id, {
-      type: 'GET_CAPTION_TRACKS',
-      videoId,
+    const response = (await new Promise<CaptionTracksResponse>((resolve, reject) => {
+      try {
+        chrome.tabs.sendMessage(id, { type: 'GET_CAPTION_TRACKS', videoId }, (resp) => {
+          const err = chrome.runtime.lastError;
+          if (err) return reject(err);
+          resolve(resp as CaptionTracksResponse);
+        });
+      } catch (e) {
+        reject(e);
+      }
     })) as CaptionTracksResponse;
     return response.success ? response.tracks ?? [] : [];
   } catch {
@@ -57,9 +71,16 @@ async function scrapeDomTranscriptFromTab(
   if (!id) return null;
 
   try {
-    const response = (await chrome.tabs.sendMessage(id, {
-      type: 'SCRAPE_DOM_TRANSCRIPT',
-      videoId,
+    const response = (await new Promise<DomTranscriptResponse>((resolve, reject) => {
+      try {
+        chrome.tabs.sendMessage(id, { type: 'SCRAPE_DOM_TRANSCRIPT', videoId }, (resp) => {
+          const err = chrome.runtime.lastError;
+          if (err) return reject(err);
+          resolve(resp as DomTranscriptResponse);
+        });
+      } catch (e) {
+        reject(e);
+      }
     })) as DomTranscriptResponse;
 
     if (!response.success || !response.segments?.length) return null;
@@ -94,6 +115,33 @@ function normalizeBaseUrl(baseUrl: string): string[] {
     // use absolute only
   }
   return [...new Set(urls)];
+}
+
+function findCaptionTracks(player: Record<string, unknown>): PlayerCaptionTrack[] {
+  const tracks = [] as PlayerCaptionTrack[];
+
+  function collect(obj: unknown): void {
+    if (!obj || typeof obj !== 'object') return;
+    const value = obj as Record<string, unknown>;
+
+    if (Array.isArray(value.captionTracks)) {
+      const candidate = value.captionTracks as unknown[];
+      if (candidate.length > 0 && candidate.every((item) => typeof item === 'object')) {
+        tracks.push(...(candidate as PlayerCaptionTrack[]));
+        return;
+      }
+    }
+
+    for (const key of Object.keys(value)) {
+      if (key === 'captionTracks') {
+        continue;
+      }
+      collect(value[key]);
+    }
+  }
+
+  collect(player);
+  return tracks;
 }
 
 async function fetchFromBaseUrl(

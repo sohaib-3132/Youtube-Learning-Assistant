@@ -31,5 +31,18 @@ type ResponseMap = {
 export function sendMessage<T extends ExtensionMessage['type']>(
   message: Extract<ExtensionMessage, { type: T }>
 ): Promise<ResponseMap[T]> {
-  return chrome.runtime.sendMessage(message) as Promise<ResponseMap[T]>;
+  return new Promise<ResponseMap[T]>((resolve, reject) => {
+    try {
+      chrome.runtime.sendMessage(message, (resp) => {
+        const err = chrome.runtime.lastError;
+        if (err) {
+          reject(err);
+        } else {
+          resolve(resp as ResponseMap[T]);
+        }
+      });
+    } catch (e) {
+      reject(e);
+    }
+  });
 }

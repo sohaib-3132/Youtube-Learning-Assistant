@@ -69,19 +69,39 @@ export function getCaptionTracksFromPage(): CaptionTrackInfo[] {
   const player = getPlayerResponse();
   if (!player) return [];
 
-  const captions = player.captions as Record<string, unknown> | undefined;
-  const tracklist = captions?.playerCaptionsTracklistRenderer as Record<string, unknown> | undefined;
-  const tracks = tracklist?.captionTracks as PlayerCaptionTrack[] | undefined;
-  if (!tracks?.length) return [];
+  const tracks = findCaptionTracks(player);
+  if (!tracks.length) return [];
 
   return tracks
-    .filter((t) => t.baseUrl)
+    .filter((t) => !!t.baseUrl)
     .map((t) => ({
       baseUrl: t.baseUrl!,
       languageCode: t.languageCode ?? 'unknown',
       name: t.name?.simpleText,
       kind: t.kind,
     }));
+}
+
+function findCaptionTracks(player: Record<string, unknown>): PlayerCaptionTrack[] {
+  const candidates: PlayerCaptionTrack[] = [];
+
+  function collect(obj: unknown): void {
+    if (!obj || typeof obj !== 'object') return;
+    const value = obj as Record<string, unknown>;
+
+    if (Array.isArray(value.captionTracks) && value.captionTracks.length > 0) {
+      candidates.push(...(value.captionTracks as PlayerCaptionTrack[]));
+      return;
+    }
+
+    for (const key of Object.keys(value)) {
+      collect(value[key]);
+      if (candidates.length > 0) return;
+    }
+  }
+
+  collect(player);
+  return candidates;
 }
 
 export async function scrapeDomTranscript(): Promise<TranscriptSegment[] | null> {
@@ -96,24 +116,52 @@ export async function scrapeDomTranscript(): Promise<TranscriptSegment[] | null>
 }
 
 function parseVisibleTranscriptSegments(): TranscriptSegment[] {
-  const segments: TranscriptSegment[] = [];
+  const selectors = [
+    'ytd-transcript-segment-renderer',
+    'ytd-transcript-line-renderer',
+    'ytd-transcript-renderer',
+    'div#transcript',
+  ];
 
-  document.querySelectorAll('ytd-transcript-segment-renderer').forEach((el) => {
-    const seg = parseSegmentElement(el);
-    if (seg) segments.push(seg);
+  const elements = selectors
+    .flatMap((selector) => Array.from(document.querySelectorAll(selector)))
+    .filter((el) => isVisibleElement(el));
+
+  const segments: TranscriptSegment[] = [];
+  elements.forEach((el) => {
+    const parsed = parseSegmentElement(el);
+    if (parsed) segments.push(parsed);
+
+    if (segments.length === 0) {
+      Array.from(el.querySelectorAll('ytd-transcript-segment-renderer, ytd-transcript-line-renderer')).forEach((child) => {
+        if (!isVisibleElement(child)) return;
+        const seg = parseSegmentElement(child);
+        if (seg) segments.push(seg);
+      });
+    }
   });
 
   return segments;
 }
 
-function parseSegmentElement(el: Element): TranscriptSegment | null {
-  const timestampEl =
-    el.querySelector('.segment-timestamp') ?? el.querySelector('[class*="timestamp"]');
+function hasVisibleTranscriptSegments(): boolean {
+  const selector = 'ytd-transcript-segment-renderer, ytd-transcript-line-renderer, ytd-transcript-renderer, div#transcript';
+  return Array.from(document.querySelectorAll(selector)).some((el) => isVisibleElement(el as HTMLElement));
+}
 
-  const textEl =
-    el.querySelector('.segment-text') ??
-    el.querySelector('yt-formatted-string.segment-text') ??
-    el.querySelector('yt-formatted-string');
+function parseSegmentElement(el: Element): TranscriptSegment | null {
+  const candidateTimestamps = Array.from(
+    el.querySelectorAll('.segment-timestamp, [class*="timestamp"], yt-formatted-string[title*=":"]')
+  );
+  const candidateText = Array.from(
+    el.querySelectorAll('.segment-text, yt-formatted-string, span')
+  );
+
+  const timestampEl = candidateTimestamps.find((node) => node.textContent?.trim());
+  const textEl = candidateText.find((node) => {
+    const text = node.textContent?.trim();
+    return text && !/transcript|in this video/i.test(text);
+  });
 
   const timestamp = timestampEl?.textContent?.trim() ?? '';
   const text = decodeHtmlEntities(textEl?.textContent?.trim() ?? '');
@@ -124,53 +172,69 @@ function parseSegmentElement(el: Element): TranscriptSegment | null {
 }
 
 async function openTranscriptPanel(): Promise<boolean> {
-  if (document.querySelector('ytd-transcript-segment-renderer')) {
-    return true;
-  }
+  if (hasVisibleTranscriptSegments()) return true;
 
-  const expandSelectors = [
-    '#expand',
-    'tp-yt-paper-button#expand',
-    'ytd-text-inline-expander #expand',
-  ];
-  for (const sel of expandSelectors) {
-    const btn = document.querySelector(sel) as HTMLElement | null;
-    if (btn && btn.offsetParent !== null) {
-      btn.click();
-      await sleep(300);
-      break;
-    }
-  }
-
-  const candidates = document.querySelectorAll('button, a, yt-formatted-string');
-  for (const el of candidates) {
-    const text = el.textContent?.toLowerCase() ?? '';
-    const label = el.getAttribute('aria-label')?.toLowerCase() ?? '';
-    if (text.includes('show transcript') || label.includes('transcript')) {
-      (el as HTMLElement).click();
-      await sleep(500);
-      if (document.querySelector('ytd-transcript-segment-renderer')) {
-        return true;
-      }
-    }
+  const transcriptButton = findTranscriptToggle();
+  if (transcriptButton) {
+    transcriptButton.click();
+    await sleep(500);
+    if (hasVisibleTranscriptSegments()) return true;
   }
 
   const moreBtn = document.querySelector(
     'button[aria-label="More actions"], button[aria-label="More"]'
   ) as HTMLElement | null;
-  if (moreBtn) {
+  if (moreBtn && isVisibleElement(moreBtn)) {
     moreBtn.click();
     await sleep(400);
-    for (const item of document.querySelectorAll('ytd-menu-service-item-renderer, tp-yt-paper-item')) {
-      if (item.textContent?.toLowerCase().includes('transcript')) {
-        (item as HTMLElement).click();
-        await sleep(500);
-        return !!document.querySelector('ytd-transcript-segment-renderer');
-      }
+    const item = findTranscriptMenuItem();
+    if (item) {
+      item.click();
+      await sleep(500);
+      return hasVisibleTranscriptSegments();
     }
   }
 
   return false;
+}
+
+function findTranscriptToggle(): HTMLElement | null {
+  const exactLabels = [
+    'show transcript',
+    'open transcript',
+    'transcript',
+  ];
+
+  const selectors = [
+    'button[aria-label], tp-yt-paper-button[aria-label], a[aria-label]',
+    'button, tp-yt-paper-button, a',
+  ];
+
+  for (const selector of selectors) {
+    const elements = Array.from(document.querySelectorAll(selector)) as HTMLElement[];
+    for (const button of elements) {
+      if (!isVisibleElement(button)) continue;
+      const label = (button.getAttribute('aria-label') ?? '').trim().toLowerCase();
+      const text = (button.textContent ?? '').trim().toLowerCase();
+      if (exactLabels.some((value) => label === value || text === value)) {
+        return button;
+      }
+    }
+  }
+
+  return null;
+}
+
+function findTranscriptMenuItem(): HTMLElement | null {
+  const items = Array.from(document.querySelectorAll('ytd-menu-service-item-renderer, tp-yt-paper-item')) as HTMLElement[];
+  return items.find((item) => {
+    const text = (item.textContent ?? '').trim().toLowerCase();
+    return text === 'transcript' || text === 'show transcript';
+  }) ?? null;
+}
+
+function isVisibleElement(el: HTMLElement): boolean {
+  return !!(el.offsetParent || el.getClientRects().length);
 }
 
 async function waitForTranscriptSegments(timeoutMs: number): Promise<TranscriptSegment[]> {
