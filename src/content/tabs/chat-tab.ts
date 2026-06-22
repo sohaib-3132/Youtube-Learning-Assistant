@@ -2,6 +2,15 @@ import { sendMessage } from '../../lib/messaging';
 import { renderMarkdown, linkifyTimestamps, parseTimestampToSeconds } from '../../lib/sanitize';
 import { parseTimeRange } from '../../lib/time-range';
 
+async function hasApiKey(): Promise<boolean> {
+  try {
+    const status = await sendMessage({ type: 'GET_API_KEY_STATUS' });
+    return status.hasKey;
+  } catch {
+    return false;
+  }
+}
+
 export interface ChatTabContext {
   videoId: string;
   videoTitle: string;
@@ -118,7 +127,7 @@ async function copyText(text: string, button: HTMLButtonElement): Promise<void> 
 }
 
 async function handleSummarize(ctx: ChatTabContext): Promise<void> {
-  if (!ctx.hasApiKey) {
+  if (!(await hasApiKey())) {
     addMessage('Please add your Gemini API key in extension settings first.', 'error', ctx.seekToTimestamp);
     return;
   }
@@ -149,7 +158,7 @@ async function handleAsk(ctx: ChatTabContext): Promise<void> {
   const question = inputEl.value.trim();
   if (!question) return;
 
-  if (!ctx.hasApiKey) {
+  if (!(await hasApiKey())) {
     addMessage('Please add your Gemini API key in extension settings first.', 'error', ctx.seekToTimestamp);
     return;
   }

@@ -33,9 +33,18 @@ export type DomTranscriptResponse = {
 };
 
 async function findYouTubeTabId(videoId: string): Promise<number | undefined> {
-  const tabs = await chrome.tabs.query({ url: ['https://www.youtube.com/watch*'] });
+  const patterns = ['*://*.youtube.com/watch*', '*://youtube.com/watch*'];
+  const tabs = await chrome.tabs.query({ url: patterns });
   const match = tabs.find((t) => t.url?.includes(`v=${videoId}`));
-  return match?.id ?? tabs[0]?.id;
+  if (match?.id) return match.id;
+  if (tabs.length > 0) return tabs[0].id;
+
+  const activeTabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const activeTab = activeTabs[0];
+  if (activeTab?.url?.includes('/watch') && activeTab.id) {
+    return activeTab.id;
+  }
+  return undefined;
 }
 
 async function getCaptionTracksFromTab(
@@ -144,13 +153,27 @@ function findCaptionTracks(player: Record<string, unknown>): PlayerCaptionTrack[
   return tracks;
 }
 
+function isTranscriptUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const origin = parsed.origin;
+    return (
+      origin === 'https://www.youtube.com' ||
+      origin === 'https://youtube.com' ||
+      origin.endsWith('.googlevideo.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function fetchFromBaseUrl(
   baseUrl: string,
   videoId: string,
   language?: string
 ): Promise<TranscriptData | null> {
   for (const url of normalizeBaseUrl(baseUrl)) {
-    if (!url.startsWith('https://www.youtube.com/')) continue;
+    if (!isTranscriptUrl(url)) continue;
 
     try {
       const response = await allowedFetch(url);

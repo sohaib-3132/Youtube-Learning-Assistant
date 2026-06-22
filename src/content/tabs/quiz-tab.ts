@@ -2,6 +2,15 @@ import { sendMessage } from '../../lib/messaging';
 import { gradeMcqAnswer, gradeShortAnswer } from '../../lib/gemini';
 import type { Quiz, QuizQuestion } from '../../types';
 
+async function hasApiKey(): Promise<boolean> {
+  try {
+    const status = await sendMessage({ type: 'GET_API_KEY_STATUS' });
+    return status.hasKey;
+  } catch {
+    return false;
+  }
+}
+
 export interface QuizTabContext {
   videoId: string;
   videoTitle: string;
@@ -68,7 +77,7 @@ function renderStart(ctx: QuizTabContext): void {
 }
 
 async function generateQuiz(ctx: QuizTabContext): Promise<void> {
-  if (!ctx.hasApiKey) {
+  if (!(await hasApiKey())) {
     ctx.container.innerHTML = `<div class="yla-message yla-error">Add your Gemini API key in settings first.</div>`;
     return;
   }

@@ -6,6 +6,8 @@
   "permissions": ["storage", "activeTab", "scripting", "tabs"],
   "host_permissions": [
     "https://www.youtube.com/*",
+    "https://youtube.com/*",
+    "https://*.googlevideo.com/*",
     "https://generativelanguage.googleapis.com/*"
   ],
   "background": {
@@ -14,7 +16,7 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://www.youtube.com/watch*"],
+      "matches": ["*://*.youtube.com/watch*", "*://youtube.com/watch*"],
       "js": ["src/content/content-script.ts"],
       "css": ["src/content/panel.css"],
       "run_at": "document_idle"

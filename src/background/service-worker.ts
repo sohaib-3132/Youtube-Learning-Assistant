@@ -25,6 +25,7 @@ import {
   addFlashcards,
   updateFlashcard,
   saveQuizResult,
+  getApiKeyStatus,
 } from '../lib/storage';
 import { sanitizeError } from '../lib/security';
 import { rateLimited } from '../lib/rate-limit';
@@ -357,7 +358,5 @@ async function handleValidateKey(apiKey: string) {
 }
 
 async function handleGetKeyStatus() {
-  const hasKey = (await getApiKey()) !== null;
-  const maskedKey = await getMaskedApiKey();
-  return { hasKey, maskedKey: maskedKey ?? undefined };
+  return await getApiKeyStatus();
 }

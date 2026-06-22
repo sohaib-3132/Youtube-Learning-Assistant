@@ -1,5 +1,14 @@
 import { sendMessage } from '../../lib/messaging';
 
+async function hasApiKey(): Promise<boolean> {
+  try {
+    const status = await sendMessage({ type: 'GET_API_KEY_STATUS' });
+    return status.hasKey;
+  } catch {
+    return false;
+  }
+}
+
 export interface NotesTabContext {
   videoId: string;
   videoTitle: string;
@@ -85,7 +94,7 @@ async function generateNotes(
   editor: HTMLTextAreaElement | null,
   saveStatus: Element | null
 ): Promise<void> {
-  if (!ctx.hasApiKey) {
+  if (!(await hasApiKey())) {
     if (saveStatus) saveStatus.textContent = 'Add API key in settings first.';
     return;
   }

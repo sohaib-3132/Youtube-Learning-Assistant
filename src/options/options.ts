@@ -1,5 +1,6 @@
 import { sendMessage } from '../lib/messaging';
 import { getSettings, saveSettings } from '../lib/storage';
+import { getApiKeyStatus } from '../lib/storage';
 
 const apiKeyInput = document.getElementById('api-key-input') as HTMLInputElement;
 const saveKeyBtn = document.getElementById('save-key-btn') as HTMLButtonElement;
@@ -12,7 +13,12 @@ const preferredLanguage = document.getElementById('preferred-language') as HTMLI
 const saveSettingsBtn = document.getElementById('save-settings-btn') as HTMLButtonElement;
 
 async function loadKeyStatus(): Promise<void> {
-  const status = await sendMessage({ type: 'GET_API_KEY_STATUS' });
+  let status;
+  try {
+    status = await sendMessage({ type: 'GET_API_KEY_STATUS' });
+  } catch {
+    status = await getApiKeyStatus();
+  }
 
   if (status.hasKey && status.maskedKey) {
     keyStatus.classList.remove('hidden');

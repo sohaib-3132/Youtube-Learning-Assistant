@@ -1,15 +1,25 @@
 /** Allowed fetch origins — hardcoded allowlist per security plan */
 export const ALLOWED_ORIGINS = [
   'https://www.youtube.com',
+  'https://youtube.com',
+  'https://*.googlevideo.com',
   'https://generativelanguage.googleapis.com',
 ] as const;
+
+function originMatchesPattern(origin: string, pattern: string): boolean {
+  if (pattern.includes('*')) {
+    const [scheme, hostPattern] = pattern.split('://');
+    if (!hostPattern) return false;
+    const suffix = hostPattern.replace('*', '');
+    return origin.startsWith(`${scheme}://`) && origin.endsWith(suffix);
+  }
+  return origin === pattern;
+}
 
 export function isAllowedUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return ALLOWED_ORIGINS.some(
-      (origin) => parsed.origin === origin || parsed.href.startsWith(origin)
-    );
+    return ALLOWED_ORIGINS.some((pattern) => originMatchesPattern(parsed.origin, pattern));
   } catch {
     return false;
   }

@@ -42,6 +42,12 @@ export async function hasApiKey(): Promise<boolean> {
   return key !== null;
 }
 
+export async function getApiKeyStatus(): Promise<{ hasKey: boolean; maskedKey?: string }> {
+  const key = await getApiKey();
+  const maskedKey = await getMaskedApiKey();
+  return { hasKey: key !== null, maskedKey: maskedKey ?? undefined };
+}
+
 export async function getSettings(): Promise<Settings> {
   const result = await chrome.storage.local.get(SETTINGS_STORAGE_KEY);
   return { ...DEFAULT_SETTINGS, ...result[SETTINGS_STORAGE_KEY] };

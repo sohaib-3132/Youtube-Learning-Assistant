@@ -233,7 +233,8 @@ function findTranscriptMenuItem(): HTMLElement | null {
   }) ?? null;
 }
 
-function isVisibleElement(el: HTMLElement): boolean {
+function isVisibleElement(el: Element): boolean {
+  if (!(el instanceof HTMLElement)) return false;
   return !!(el.offsetParent || el.getClientRects().length);
 }
 

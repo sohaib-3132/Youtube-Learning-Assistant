@@ -1,5 +1,6 @@
 import type { TabId } from '../types';
 import { sendMessage } from '../lib/messaging';
+import { getApiKeyStatus } from '../lib/storage';
 import { renderChatTab, resetChatTab, seekVideoToTimestamp } from './tabs/chat-tab';
 import { renderQuizTab, resetQuizTab } from './tabs/quiz-tab';
 import { renderFlashcardsTab, resetFlashcardsTab } from './tabs/flashcards-tab';
@@ -37,6 +38,7 @@ let rootEl: HTMLElement | null = null;
 let tabContentEl: HTMLElement | null = null;
 const tabPanels: Partial<Record<TabId, HTMLElement>> = {};
 const renderedTabs = new Set<TabId>();
+let storageListenerSetup = false;
 
 export function initPanel(videoId: string, videoTitle: string): void {
   if (document.getElementById(PANEL_ID)) {
@@ -53,6 +55,7 @@ export function initPanel(videoId: string, videoTitle: string): void {
 
   renderShell();
   checkApiKeyStatus();
+  setupStorageListener();
   setupNavigationObserver();
 }
 
@@ -96,12 +99,6 @@ function renderShell(): void {
           <button class="yla-icon-btn" id="yla-close" title="Close">×</button>
         </div>
       </div>
-      ${!state.hasApiKey ? `
-        <div class="yla-no-key-banner">
-          No API key set.
-          <a id="yla-open-settings">Add your Gemini key in settings</a>
-        </div>
-      ` : ''}
       <div class="yla-body" id="yla-body" style="${state.isCollapsed ? 'display:none' : ''}">
         <nav class="yla-tabs" id="yla-tabs">
           ${TABS.map((t) => `
@@ -131,14 +128,17 @@ function renderShell(): void {
 }
 
 function bindShellEvents(): void {
-  rootEl?.querySelector('#yla-fab')?.addEventListener('click', openPanel);
+  rootEl?.querySelector('#yla-fab')?.addEventListener('click', async () => {
+    await refreshApiKeyStatus();
+    openPanel();
+  });
   rootEl?.querySelector('#yla-close')?.addEventListener('click', closePanel);
   rootEl?.querySelector('#yla-collapse')?.addEventListener('click', toggleCollapse);
   rootEl?.querySelector('#yla-open-settings')?.addEventListener('click', () => {
     chrome.runtime.openOptionsPage();
   });
 
-  rootEl?.querySelector('#yla-tabs')?.addEventListener('click', (event) => {
+  rootEl?.querySelector('#yla-tabs')?.addEventListener('click', async (event) => {
     const target = event.target as HTMLElement;
     const tab = target.closest('.yla-tab')?.getAttribute('data-tab') as TabId | null;
     if (!tab || tab === state.activeTab) return;
@@ -146,6 +146,7 @@ function bindShellEvents(): void {
     rootEl?.querySelectorAll('.yla-tab').forEach((t) => {
       t.classList.toggle('yla-tab-active', (t as HTMLElement).dataset.tab === tab);
     });
+    await refreshApiKeyStatus();
     renderActiveTab();
   });
 
@@ -238,12 +239,33 @@ async function checkApiKeyStatus(): Promise<void> {
   try {
     const status = await sendMessage({ type: 'GET_API_KEY_STATUS' });
     state.hasApiKey = status.hasKey;
-    const banner = rootEl?.querySelector('.yla-no-key-banner');
-    if (banner && state.hasApiKey) {
-      banner.remove();
-    }
+    updateKeyBanner();
   } catch {
-    state.hasApiKey = false;
+    const status = await getApiKeyStatus();
+    state.hasApiKey = status.hasKey;
+    updateKeyBanner();
+  }
+}
+
+function updateKeyBanner(): void {
+  if (!rootEl) return;
+  let banner = rootEl.querySelector('.yla-no-key-banner');
+  if (state.hasApiKey) {
+    banner?.remove();
+    return;
+  }
+
+  if (!banner) {
+    const header = rootEl.querySelector('.yla-header');
+    if (!header) return;
+    const bannerHtml = document.createElement('div');
+    bannerHtml.className = 'yla-no-key-banner';
+    bannerHtml.innerHTML =
+      'No API key set. <a id="yla-open-settings">Add your Gemini key in settings</a>';
+    header.insertAdjacentElement('afterend', bannerHtml);
+    bannerHtml.querySelector('#yla-open-settings')?.addEventListener('click', () => {
+      chrome.runtime.openOptionsPage();
+    });
   }
 }
 
@@ -292,6 +314,21 @@ function setupNavigationObserver(): void {
     }
   });
   observer.observe(document.body, { childList: true, subtree: true });
+}
+
+async function refreshApiKeyStatus(): Promise<void> {
+  if (!rootEl) return;
+  await checkApiKeyStatus();
+}
+
+function setupStorageListener(): void {
+  if (storageListenerSetup) return;
+  storageListenerSetup = true;
+  chrome.storage.onChanged.addListener(async (changes) => {
+    if ('gemini_api_key' in changes) {
+      await refreshApiKeyStatus();
+    }
+  });
 }
 
 function extractVideoId(): string | null {

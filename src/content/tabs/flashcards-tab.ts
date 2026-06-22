@@ -2,6 +2,15 @@ import { sendMessage } from '../../lib/messaging';
 import { applySrsRating, isDue, sortByReviewPriority } from '../../lib/srs';
 import type { Flashcard, SrsRating } from '../../types';
 
+async function hasApiKey(): Promise<boolean> {
+  try {
+    const status = await sendMessage({ type: 'GET_API_KEY_STATUS' });
+    return status.hasKey;
+  } catch {
+    return false;
+  }
+}
+
 export interface FlashcardsTabContext {
   videoId: string;
   videoTitle: string;
@@ -76,7 +85,7 @@ function renderCardList(cards: Flashcard[]): string {
 }
 
 async function generateCards(ctx: FlashcardsTabContext): Promise<void> {
-  if (!ctx.hasApiKey) {
+  if (!(await hasApiKey())) {
     ctx.container.innerHTML = `<div class="yla-message yla-error">Add your Gemini API key in settings first.</div>`;
     return;
   }
